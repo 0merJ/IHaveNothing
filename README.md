@@ -86,7 +86,7 @@ src/
     api/account/        Account deletion endpoint
     auth/callback/      Email confirmation callback
   components/           Shared navigation, wardrobe UI, and authentication form
-  features/              Preview state and page-specific wardrobe/outfit UI
+  features/             Preview state and page-specific wardrobe/outfit UI
   lib/mock-wardrobe.ts   Shared, replaceable preview dataset
   lib/supabase/         Browser/server clients and environment validation
   proxy.ts              Refreshes Supabase sessions and guards /app routes
@@ -103,11 +103,63 @@ Per-user aggregate storage quotas will be enforced alongside the upload flow;
 this phase only establishes the bucket's 10 MiB per-image limit.
 
 Account deletion first removes the user's bucket objects and only then deletes
-the Supabase Auth account. Future user-owned database tables must reference the
-auth user with `ON DELETE CASCADE`. Cleanup is retryable: if storage cleanup
-fails, the account is retained; if Auth deletion fails after image cleanup,
-retrying completes the operation. The endpoint requires an authenticated
-same-origin request and a server-only service-role key.
+the Supabase Auth account. The wardrobe schema cascades Auth deletion through
+all user-owned database records. Cleanup is retryable: if storage cleanup fails,
+the account is retained; if Auth deletion fails after image cleanup, retrying
+completes the operation. The endpoint requires an authenticated same-origin
+request and a server-only service-role key. A temporary service-role-only
+deletion lock blocks that user's storage access during cleanup; failed attempts
+release the lock where possible, and retrying deletion can resume if cleanup
+or lock release fails.
+
+## Database schema
+
+The versioned migrations in `supabase/migrations/` define the backend schema.
+`20261128210000_wardrobe_schema.sql` adds:
+
+- `clothing_items` and `outfits`, owned by Supabase Auth users.
+- `tags`, scoped independently to clothing or outfits, with reusable,
+  case-insensitive names per user and scope.
+- `outfit_items`, `clothing_item_tags`, and `outfit_tags` relationship tables.
+- `outfit_favourites`, with one row per user and outfit.
+- `wear_events`, one row per wear, so counts and last-worn dates are derived.
+- `outfit_summaries`, a security-invoker view exposing item/wear counts,
+  last-worn time, and whether an outfit has no remaining clothing items.
+
+Composite foreign keys include `user_id` on relationships, preventing users
+from connecting their records to another user's outfits, clothing, or tags.
+Deleting a clothing item cascades only its item/tag relationships; outfits
+remain. Deleting an outfit cascades its item/tag relationships, favourite, and
+wear events. Deleting the Auth user cascades all of their database records. The
+clothing `image_path` is a private bucket-relative path whose first segment
+must be the owning user's ID; it is not a public URL.
+
+Apply migrations to a local Supabase stack with:
+
+```bash
+supabase start
+supabase db reset
+```
+
+This applies the wardrobe schema and account-deletion lock migrations after the
+private storage migration.
+
+Apply migrations to a linked project with:
+
+```bash
+supabase link --project-ref YOUR_PROJECT_REF
+supabase db push
+```
+
+Before deploying, create two test accounts and use each account's authenticated
+session through the app or Supabase Data API. Confirm each account can read and
+write its own rows but cannot read the other's clothing, outfits, or tags.
+Attempt cross-user outfit-item, tag, favourite, and wear-event inserts; the
+database should reject the mismatched owner IDs. Also delete a clothing item
+and confirm its outfit remains (with `is_incomplete = true` if no items remain),
+then delete an outfit and confirm its relationships, favourite, and wear events
+are removed. Do not use the SQL editor as the only RLS check; it normally runs
+with elevated database privileges rather than a user's authenticated role.
 
 ## Checks
 

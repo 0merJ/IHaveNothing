@@ -57,6 +57,20 @@ async function removeUserFiles(
   }
 }
 
+async function releaseDeletionLock(
+  admin: ReturnType<typeof createAdminClient>,
+  userId: string,
+): Promise<void> {
+  const { error } = await admin
+    .from("account_deletion_locks")
+    .delete()
+    .eq("user_id", userId);
+
+  if (error) {
+    throw error;
+  }
+}
+
 export async function DELETE(request: NextRequest) {
   const environment = getSupabaseEnvironment();
   if (!environment || !process.env.SUPABASE_SERVICE_ROLE_KEY) {
@@ -86,11 +100,34 @@ export async function DELETE(request: NextRequest) {
   }
 
   const admin = createAdminClient();
+  const { error: lockError } = await admin
+    .from("account_deletion_locks")
+    .upsert({ user_id: data.user.id });
+
+  if (lockError) {
+    console.error("Account deletion could not lock wardrobe storage:", lockError.message);
+    return NextResponse.json(
+      { error: "Account deletion could not start safely. Please retry." },
+      { status: 503 },
+    );
+  }
 
   try {
     await removeUserFiles(admin, data.user.id);
   } catch (cleanupError) {
     console.error("Account image cleanup did not complete:", cleanupError);
+    try {
+      await releaseDeletionLock(admin, data.user.id);
+    } catch (lockCleanupError) {
+      console.error("Account deletion lock could not be released:", lockCleanupError);
+      return NextResponse.json(
+        {
+          error:
+            "Image cleanup did not complete and storage remains locked. Retry account deletion.",
+        },
+        { status: 503 },
+      );
+    }
     return NextResponse.json(
       {
         error:
@@ -103,6 +140,18 @@ export async function DELETE(request: NextRequest) {
   const { error: deletionError } = await admin.auth.admin.deleteUser(data.user.id);
   if (deletionError) {
     console.error("Supabase account deletion failed:", deletionError.message);
+    try {
+      await releaseDeletionLock(admin, data.user.id);
+    } catch (lockCleanupError) {
+      console.error("Account deletion lock could not be released:", lockCleanupError);
+      return NextResponse.json(
+        {
+          error:
+            "Account deletion did not complete and storage remains locked. Retry account deletion.",
+        },
+        { status: 503 },
+      );
+    }
     return NextResponse.json(
       {
         error:
