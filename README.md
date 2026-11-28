@@ -1,9 +1,9 @@
 # I Have Nothing
 
-The foundation for a personal digital wardrobe, built with Next.js, TypeScript,
-Tailwind CSS, and Supabase. This phase includes the public entry page, Supabase
-authentication scaffolding, a protected signed-in workspace, and private image
-storage policies. Wardrobe and outfit features are not implemented yet.
+A personal digital wardrobe built with Next.js, TypeScript, Tailwind CSS, and
+Supabase. The project includes the public entry page, Supabase authentication,
+a protected workspace, private image storage policies, and a responsive
+frontend preview of the wardrobe and outfit experience.
 
 ## Requirements
 
@@ -51,10 +51,16 @@ storage policies. Wardrobe and outfit features are not implemented yet.
 
    Open <http://localhost:3000>.
 
-The public landing page can be viewed before configuring Supabase. Sign-up,
-sign-in, and the protected workspace require a configured Supabase project.
-The authentication pages explain when configuration is missing rather than
-simulating a successful login.
+The public landing page can be viewed before configuring Supabase. Sign-up and
+sign-in require a configured Supabase project. In development only, `/app`
+shows a mock-data preview when Supabase environment variables are absent. Its
+search, filters, outfit builder, favourites, and discovery interactions are
+frontend-only and are not saved. With Supabase configured, `/app` uses the real
+authentication guard; the wardrobe and outfit data workflows remain unconnected
+until a later phase.
+
+The preview loads fashion images from Unsplash and therefore needs an internet
+connection for those images.
 
 ## Environment variables
 
@@ -76,10 +82,12 @@ src/
   app/
     (auth)/             Sign-in and sign-up routes
     actions/            Server-side authentication actions
-    app/                Protected, minimal signed-in workspace
+    app/                Protected workspace and wardrobe/outfit preview routes
     api/account/        Account deletion endpoint
     auth/callback/      Email confirmation callback
-  components/           Shared site header and authentication form
+  components/           Shared navigation, wardrobe UI, and authentication form
+  features/              Preview state and page-specific wardrobe/outfit UI
+  lib/mock-wardrobe.ts   Shared, replaceable preview dataset
   lib/supabase/         Browser/server clients and environment validation
   proxy.ts              Refreshes Supabase sessions and guards /app routes
 supabase/
