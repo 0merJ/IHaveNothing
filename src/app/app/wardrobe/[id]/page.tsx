@@ -1,7 +1,14 @@
 import type { Metadata } from "next";
-import { notFound } from "next/navigation";
 import { ItemDetailPage } from "@/features/wardrobe/item-detail-page";
-import { clothingItems } from "@/lib/mock-wardrobe";
+import {
+  WardrobeItemNotFound,
+  WardrobeLoadError,
+  WardrobeSetupState,
+} from "@/features/wardrobe/wardrobe-states";
+import {
+  getClothingItemDetails,
+  getWardrobeSetupMessage,
+} from "@/lib/wardrobe/server";
 
 export const metadata: Metadata = {
   title: "Clothing item",
@@ -13,8 +20,26 @@ export default async function WardrobeItemRoute({
   params: Promise<{ id: string }>;
 }) {
   const { id } = await params;
-  if (!clothingItems.some((item) => item.id === id)) {
-    notFound();
+  const setupMessage = getWardrobeSetupMessage();
+  if (setupMessage) {
+    return <WardrobeSetupState message={setupMessage} />;
   }
-  return <ItemDetailPage itemId={id} />;
+
+  let details: Awaited<ReturnType<typeof getClothingItemDetails>>;
+  try {
+    details = await getClothingItemDetails(id);
+  } catch (error) {
+    console.error("Wardrobe item page could not load:", error);
+    return <WardrobeLoadError />;
+  }
+
+  if (!details.item) {
+    return <WardrobeItemNotFound />;
+  }
+  return (
+    <ItemDetailPage
+      item={details.item}
+      relatedOutfits={details.relatedOutfits}
+    />
+  );
 }

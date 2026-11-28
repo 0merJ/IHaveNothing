@@ -1,12 +1,7 @@
-export const clothingCategories = [
-  "Tops",
-  "Bottoms",
-  "Outerwear",
-  "Shoes",
-  "Accessories",
-] as const;
+import type { ClothingCategory } from "@/lib/wardrobe/types";
 
-export type ClothingCategory = (typeof clothingCategories)[number];
+export { clothingCategories } from "@/lib/wardrobe/types";
+export type { ClothingCategory } from "@/lib/wardrobe/types";
 
 export type ClothingItem = {
   id: string;

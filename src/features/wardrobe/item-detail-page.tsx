@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
 import {
   ActionButton,
   ActionLink,
@@ -9,32 +10,96 @@ import {
   Icon,
   ImageFrame,
   Modal,
-  OutfitCard,
   PageHeading,
-  TagChip,
 } from "@/components/wardrobe-ui";
-import { getOutfitsForItem, clothingItems } from "@/lib/mock-wardrobe";
-import { useMockPreview } from "@/features/mock-preview-context";
+import type { ClothingView } from "@/lib/wardrobe/types";
 
-export function ItemDetailPage({ itemId }: { itemId: string }) {
-  const item = clothingItems.find((candidate) => candidate.id === itemId);
-  const { showNotice } = useMockPreview();
-  const [dialog, setDialog] = useState<"edit" | "delete" | null>(null);
+type RelatedOutfit = {
+  id: string;
+  name: string;
+  item_count: number;
+  is_incomplete: boolean;
+};
 
-  if (!item) {
-    return (
-      <EmptyState
-        description="This sample item is not in the preview wardrobe."
-        title="We couldn't find that piece."
-        action={<ActionLink href="/app/wardrobe">Back to wardrobe</ActionLink>}
-      />
-    );
+type ItemDetailPageProps = {
+  item: ClothingView;
+  relatedOutfits: RelatedOutfit[];
+};
+
+export function ItemDetailPage({
+  item,
+  relatedOutfits,
+}: ItemDetailPageProps) {
+  const router = useRouter();
+  const searchParams = useSearchParams();
+  const [showDeleteDialog, setShowDeleteDialog] = useState(false);
+  const [isDeleting, setIsDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+  const warning = searchParams.get("warning");
+  const itemName = item.name?.trim() || `${item.category} item`;
+
+  async function deleteItem() {
+    setDeleteError(null);
+    setIsDeleting(true);
+    try {
+      const response = await fetch(`/api/wardrobe/${item.id}`, {
+        method: "DELETE",
+      });
+      let result: { error?: string; cleanupWarning?: string | null };
+      try {
+        result = (await response.json()) as {
+          error?: string;
+          cleanupWarning?: string | null;
+        };
+      } catch {
+        throw new Error("The server returned an unreadable response.");
+      }
+
+      if (!response.ok) {
+        throw new Error(result.error ?? "The item could not be deleted.");
+      }
+
+      const destination = result.cleanupWarning
+        ? `/app/wardrobe?warning=${encodeURIComponent(result.cleanupWarning)}`
+        : "/app/wardrobe";
+      router.replace(destination);
+      router.refresh();
+    } catch (error) {
+      setDeleteError(
+        error instanceof Error
+          ? error.message
+          : "The item could not be deleted. Please try again.",
+      );
+      setIsDeleting(false);
+    }
   }
 
-  const associatedOutfits = getOutfitsForItem(item.id);
+  const details = [
+    { label: "Category", value: item.category },
+    { label: "Colour", value: item.colour || "Not added" },
+    { label: "Brand", value: item.brand || "Not added" },
+    {
+      label: "Added",
+      value: new Intl.DateTimeFormat("en-GB", {
+        day: "numeric",
+        month: "short",
+        year: "numeric",
+        timeZone: "UTC",
+      }).format(new Date(item.created_at)),
+    },
+  ];
 
   return (
     <div>
+      {warning ? (
+        <p
+          aria-live="polite"
+          className="mb-6 border border-[var(--line)] bg-white/70 px-4 py-3 text-sm text-[var(--muted)]"
+          role="status"
+        >
+          {warning}
+        </p>
+      ) : null}
       <Link
         className="focus-ring mb-7 inline-flex items-center gap-2 text-xs text-[var(--muted)] hover:text-[var(--foreground)]"
         href="/app/wardrobe"
@@ -43,7 +108,7 @@ export function ItemDetailPage({ itemId }: { itemId: string }) {
       </Link>
       <div className="grid gap-8 lg:grid-cols-[minmax(0,0.9fr)_minmax(340px,1.1fr)] lg:gap-14">
         <ImageFrame
-          alt={`${item.colour} ${item.subcategory.toLowerCase()}`}
+          alt={`${item.colour ? `${item.colour} ` : ""}${item.name ?? item.category}`}
           className="aspect-[4/5] max-h-[720px]"
           priority
           sizes="(max-width: 1024px) 100vw, 45vw"
@@ -51,41 +116,42 @@ export function ItemDetailPage({ itemId }: { itemId: string }) {
         />
         <section className="flex flex-col">
           <PageHeading
-            eyebrow={`${item.category} · ${item.subcategory}`}
-            title={item.name}
-            description={`${item.colour} · ${item.brand}`}
+            eyebrow={item.category}
+            title={itemName}
+            description={
+              [item.colour, item.brand].filter(Boolean).join(" · ") ||
+              "Your wardrobe, your details."
+            }
           />
-          <div className="flex flex-wrap gap-2">
-            {item.tags.map((tag) => (
-              <TagChip key={tag}>{tag}</TagChip>
+          <dl className="grid grid-cols-2 gap-x-6 gap-y-4 border-y border-[var(--line)] py-5 text-sm">
+            {details.map((detail) => (
+              <div key={detail.label}>
+                <dt className="text-xs text-[var(--muted)]">{detail.label}</dt>
+                <dd className="mt-1">{detail.value}</dd>
+              </div>
             ))}
-          </div>
-          {item.notes ? (
-            <p className="mt-6 max-w-lg text-sm leading-7 text-[var(--muted)]">
-              {item.notes}
+          </dl>
+          <div className="mt-7">
+            <p className="mb-2 text-xs font-medium text-[var(--muted)]">Notes</p>
+            <p className="max-w-lg whitespace-pre-wrap text-sm leading-7">
+              {item.notes || "No notes added."}
             </p>
-          ) : null}
+          </div>
           <div className="mt-8 flex flex-wrap gap-3">
-            <ActionButton
+            <ActionLink
+              href={`/app/wardrobe/${item.id}/edit`}
               icon="edit"
-              onClick={() => setDialog("edit")}
               variant="secondary"
             >
               Edit item
-            </ActionButton>
+            </ActionLink>
             <ActionButton
               icon="trash"
-              onClick={() => setDialog("delete")}
+              onClick={() => setShowDeleteDialog(true)}
               variant="quiet"
             >
               Delete
             </ActionButton>
-            <ActionLink
-              href={`/app/outfits/new?itemId=${item.id}`}
-              icon="plus"
-            >
-              Create outfit with this item
-            </ActionLink>
           </div>
           <div className="mt-12 border-t border-[var(--line)] pt-7">
             <div className="mb-5 flex items-end justify-between gap-3">
@@ -98,52 +164,80 @@ export function ItemDetailPage({ itemId }: { itemId: string }) {
                 </h2>
               </div>
               <span className="text-xs text-[var(--muted)]">
-                {associatedOutfits.length}
+                {relatedOutfits.length}
               </span>
             </div>
-            {associatedOutfits.length ? (
-              <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
-                {associatedOutfits.map((outfit) => (
-                  <OutfitCard key={outfit.id} outfit={outfit} />
+            {relatedOutfits.length ? (
+              <ul className="divide-y divide-[var(--line)] border-y border-[var(--line)]">
+                {relatedOutfits.map((outfit) => (
+                  <li
+                    className="flex items-center justify-between gap-4 py-4"
+                    key={outfit.id}
+                  >
+                    <div>
+                      <p className="text-sm font-medium">{outfit.name}</p>
+                      <p className="mt-1 text-xs text-[var(--muted)]">
+                        {outfit.item_count}{" "}
+                        {outfit.item_count === 1 ? "piece" : "pieces"}
+                        {outfit.is_incomplete ? " · Incomplete" : ""}
+                      </p>
+                    </div>
+                  </li>
                 ))}
-              </div>
+              </ul>
             ) : (
               <EmptyState
-                description="Start with this piece and build a combination around it."
+                description="Saved outfits that include this piece will appear here."
                 title="This piece hasn't been styled yet."
-                action={
-                  <ActionLink
-                    href={`/app/outfits/new?itemId=${item.id}`}
-                    icon="plus"
-                  >
-                    Create an outfit
-                  </ActionLink>
-                }
               />
             )}
           </div>
         </section>
       </div>
 
-      {dialog ? (
+      {showDeleteDialog ? (
         <Modal
           description={
-            dialog === "delete"
-              ? "Deleting a wardrobe item is unavailable in this preview. Your outfits and this item will stay unchanged."
-              : "Editing wardrobe items is not connected in this preview. Your sample item will stay unchanged."
+            relatedOutfits.length
+              ? `This piece is used in ${relatedOutfits.length} ${
+                  relatedOutfits.length === 1 ? "outfit" : "outfits"
+                }. Deleting it removes those links, but keeps the outfits. Any outfit left empty will be marked incomplete.`
+              : "This permanently removes the clothing item and its image from your wardrobe."
           }
-          onClose={() => setDialog(null)}
-          title={dialog === "delete" ? "Delete this item?" : "Edit this item"}
+          eyebrow="Confirm deletion"
+          onClose={() => {
+            if (!isDeleting) {
+              setShowDeleteDialog(false);
+              setDeleteError(null);
+            }
+          }}
+          title="Delete this item?"
         >
-          <ActionButton
-            onClick={() => {
-              setDialog(null);
-              showNotice("No wardrobe data was changed.");
-            }}
-            variant="secondary"
-          >
-            Close
-          </ActionButton>
+          {deleteError ? (
+            <p
+              aria-live="assertive"
+              className="mb-4 text-sm text-red-800"
+              role="alert"
+            >
+              {deleteError}
+            </p>
+          ) : null}
+          <div className="flex flex-wrap gap-3">
+            <ActionButton
+              disabled={isDeleting}
+              icon="trash"
+              onClick={deleteItem}
+            >
+              {isDeleting ? "Deleting…" : "Delete item"}
+            </ActionButton>
+            <ActionButton
+              disabled={isDeleting}
+              onClick={() => setShowDeleteDialog(false)}
+              variant="secondary"
+            >
+              Keep item
+            </ActionButton>
+          </div>
         </Modal>
       ) : null}
     </div>

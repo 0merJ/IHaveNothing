@@ -3,9 +3,10 @@
 import Image from "next/image";
 import Link from "next/link";
 import { useSyncExternalStore, type ReactNode } from "react";
-import type { ClothingItem, Outfit } from "@/lib/mock-wardrobe";
+import type { Outfit } from "@/lib/mock-wardrobe";
 import { getClothingItem, previewReferenceTime } from "@/lib/mock-wardrobe";
 import { useMockPreview } from "@/features/mock-preview-context";
+import type { ClothingCardItem } from "@/lib/wardrobe/types";
 
 export type IconName =
   | "home"
@@ -340,9 +341,12 @@ export function ClothingCard({
   item,
   priority = false,
 }: {
-  item: ClothingItem;
+  item: ClothingCardItem;
   priority?: boolean;
 }) {
+  const name = item.name?.trim() || `${item.category} item`;
+  const colour = item.colour?.trim();
+
   return (
     <Link
       className="group focus-ring block"
@@ -350,21 +354,23 @@ export function ClothingCard({
       prefetch={false}
     >
       <ImageFrame
-        alt={`${item.colour} ${item.subcategory.toLowerCase()}`}
+        alt={`${colour ? `${colour} ` : ""}${item.subcategory?.toLowerCase() ?? item.category.toLowerCase()}`}
         className="aspect-[4/5]"
         priority={priority}
         src={item.image}
       />
       <div className="flex items-start justify-between gap-2 pt-3">
         <div className="min-w-0">
-          <h3 className="truncate text-sm font-medium">{item.name}</h3>
+          <h3 className="truncate text-sm font-medium">{name}</h3>
           <p className="mt-1 text-xs text-[var(--muted)]">
-            {item.colour} · {item.category}
+            {colour ? `${colour} · ` : ""}{item.category}
           </p>
         </div>
-        <span className="mt-1 text-[0.65rem] tracking-wide text-[var(--muted)]">
-          {item.subcategory}
-        </span>
+        {item.subcategory ? (
+          <span className="mt-1 text-[0.65rem] tracking-wide text-[var(--muted)]">
+            {item.subcategory}
+          </span>
+        ) : null}
       </div>
     </Link>
   );
@@ -545,11 +551,13 @@ export function EmptyState({
 }
 
 export function Modal({
+  eyebrow = "Preview",
   title,
   description,
   onClose,
   children,
 }: {
+  eyebrow?: string;
   title: string;
   description?: string;
   onClose: () => void;
@@ -586,7 +594,7 @@ export function Modal({
           <Icon name="close" />
         </button>
         <p className="mb-2 text-[0.65rem] font-semibold tracking-[0.18em] text-[var(--accent)] uppercase">
-          Preview
+          {eyebrow}
         </p>
         <h2 className="display-font pr-8 text-3xl tracking-[-0.03em]" id="modal-title">
           {title}

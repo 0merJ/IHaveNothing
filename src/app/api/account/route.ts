@@ -2,60 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getSupabaseEnvironment } from "@/lib/supabase/env";
 import { createClient } from "@/lib/supabase/server";
-
-const bucketName = "wardrobe-images";
-const pageSize = 100;
-const removalBatchSize = 100;
-const maximumFolderDepth = 32;
-
-async function removeUserFiles(
-  admin: ReturnType<typeof createAdminClient>,
-  prefix: string,
-  depth = 0,
-): Promise<void> {
-  if (depth > maximumFolderDepth) {
-    throw new Error("User storage path exceeds the supported nesting depth.");
-  }
-
-  while (true) {
-    const { data, error } = await admin.storage
-      .from(bucketName)
-      .list(prefix, { limit: pageSize, offset: 0 });
-
-    if (error) {
-      throw error;
-    }
-
-    if (data.length === 0) {
-      return;
-    }
-
-    const files: string[] = [];
-    const folders: string[] = [];
-    for (const entry of data) {
-      const path = `${prefix}/${entry.name}`;
-      if (entry.id) {
-        files.push(path);
-      } else {
-        folders.push(path);
-      }
-    }
-
-    for (const folder of folders) {
-      await removeUserFiles(admin, folder, depth + 1);
-    }
-
-    for (let index = 0; index < files.length; index += removalBatchSize) {
-      const { error: removalError } = await admin.storage
-        .from(bucketName)
-        .remove(files.slice(index, index + removalBatchSize));
-
-      if (removalError) {
-        throw removalError;
-      }
-    }
-  }
-}
+import { removeUserStorageFiles } from "@/lib/wardrobe/server";
 
 async function releaseDeletionLock(
   admin: ReturnType<typeof createAdminClient>,
@@ -100,11 +47,20 @@ export async function DELETE(request: NextRequest) {
   }
 
   const admin = createAdminClient();
-  const { error: lockError } = await admin
-    .from("account_deletion_locks")
-    .upsert({ user_id: data.user.id });
+  const { error: lockError } = await admin.rpc("begin_account_deletion", {
+    p_user_id: data.user.id,
+  });
 
   if (lockError) {
+    if (lockError.message.includes("WARDROBE_UPLOADS_IN_PROGRESS")) {
+      return NextResponse.json(
+        {
+          error:
+            "A wardrobe image upload is still finishing. Wait a moment, then retry account deletion.",
+        },
+        { status: 409 },
+      );
+    }
     console.error("Account deletion could not lock wardrobe storage:", lockError.message);
     return NextResponse.json(
       { error: "Account deletion could not start safely. Please retry." },
@@ -112,52 +68,90 @@ export async function DELETE(request: NextRequest) {
     );
   }
 
-  try {
-    await removeUserFiles(admin, data.user.id);
-  } catch (cleanupError) {
-    console.error("Account image cleanup did not complete:", cleanupError);
-    try {
-      await releaseDeletionLock(admin, data.user.id);
-    } catch (lockCleanupError) {
-      console.error("Account deletion lock could not be released:", lockCleanupError);
-      return NextResponse.json(
-        {
-          error:
-            "Image cleanup did not complete and storage remains locked. Retry account deletion.",
-        },
-        { status: 503 },
-      );
-    }
-    return NextResponse.json(
-      {
-        error:
-          "Account data was not deleted because image cleanup did not complete. Retry the deletion.",
-      },
-      { status: 503 },
-    );
-  }
-
   const { error: deletionError } = await admin.auth.admin.deleteUser(data.user.id);
   if (deletionError) {
     console.error("Supabase account deletion failed:", deletionError.message);
-    try {
-      await releaseDeletionLock(admin, data.user.id);
-    } catch (lockCleanupError) {
-      console.error("Account deletion lock could not be released:", lockCleanupError);
+    const { data: currentAccount, error: accountLookupError } =
+      await admin.auth.admin.getUserById(data.user.id);
+
+    if (accountLookupError?.status === 404) {
+      console.warn(
+        "Account deletion returned an error, but Supabase confirms the account no longer exists.",
+      );
+    } else if (!accountLookupError && currentAccount.user) {
+      try {
+        await releaseDeletionLock(admin, data.user.id);
+        const { error: jobError } = await admin
+          .from("account_storage_cleanup_jobs")
+          .delete()
+          .eq("user_id", data.user.id);
+        if (jobError) {
+          throw jobError;
+        }
+      } catch (lockCleanupError) {
+        console.error(
+          "Account deletion state could not be released:",
+          lockCleanupError,
+        );
+        return NextResponse.json(
+          {
+            error:
+              "Account deletion did not complete. Storage remains locked; retry account deletion.",
+          },
+          { status: 503 },
+        );
+      }
+
       return NextResponse.json(
         {
           error:
-            "Account deletion did not complete and storage remains locked. Retry account deletion.",
+            "The account could not be deleted. Its images were preserved; please retry.",
+        },
+        { status: 503 },
+      );
+    } else {
+      console.error(
+        "Account deletion state could not be confirmed:",
+        accountLookupError?.message ?? "No account data returned.",
+      );
+      return NextResponse.json(
+        {
+          error:
+            "Account deletion may still be processing. Retry shortly; storage cleanup is safely queued.",
         },
         { status: 503 },
       );
     }
+  }
+
+  try {
+    await removeUserStorageFiles(admin, data.user.id);
+  } catch (cleanupError) {
+    console.error("Account image cleanup remains queued:", cleanupError);
     return NextResponse.json(
       {
-        error:
-          "Image cleanup completed, but the account remains. Retry the deletion to finish.",
+        message:
+          "The account was deleted. Image cleanup is queued and will be retried.",
       },
-      { status: 503 },
+      { status: 202 },
+    );
+  }
+
+  const { error: cleanupJobError } = await admin
+    .from("account_storage_cleanup_jobs")
+    .delete()
+    .eq("user_id", data.user.id);
+  if (cleanupJobError) {
+    console.error(
+      "Completed account image cleanup job could not be cleared:",
+      cleanupJobError.message,
+    );
+    return NextResponse.json(
+      {
+        message:
+          "The account was deleted. Final image cleanup bookkeeping will be retried.",
+      },
+      { status: 202 },
     );
   }
 
