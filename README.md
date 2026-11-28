@@ -27,11 +27,12 @@ their implementation phases.
    ```
 
 3. In the Supabase dashboard, copy the project URL, publishable key, and
-   server-only service-role key into `.env.local`. Set
-   `NEXT_PUBLIC_SITE_URL` to `http://localhost:3000`. The service-role key is
-   required for server-side image management and account deletion; never expose
-   it to the browser. `WARDROBE_STORAGE_QUOTA_MB` is optional and defaults to
-   `250` MiB.
+   server-only secret API key into `.env.local`. Set
+   `NEXT_PUBLIC_SITE_URL` to `http://localhost:3000`. `SUPABASE_SECRET_KEY`
+   is required for server-side image management and account deletion; never
+   expose it to the browser. The server admin client accepts only the new
+   `sb_secret_...` format and does not fall back to a legacy JWT key.
+   `WARDROBE_STORAGE_QUOTA_MB` is optional and defaults to `250` MiB.
 
 4. Apply all versioned migrations. Install the Supabase CLI, then link this
    folder to your project and push the migrations:
@@ -71,13 +72,13 @@ connection for those images.
 | `NEXT_PUBLIC_SUPABASE_URL` | Yes | Supabase project URL; also used to allow signed wardrobe image URLs in Next.js |
 | `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | Yes | Client-safe Supabase publishable key |
 | `NEXT_PUBLIC_SITE_URL` | Yes | Canonical app URL used for email callbacks and same-origin mutation checks |
-| `SUPABASE_SERVICE_ROLE_KEY` | Wardrobe images and account deletion | Server-only legacy JWT with `role=service_role`; never expose with a `NEXT_PUBLIC_*` name |
+| `SUPABASE_SECRET_KEY` | Wardrobe images and account deletion | Server-only Supabase secret API key (`sb_secret_...`); never expose with a `NEXT_PUBLIC_*` name |
 | `WARDROBE_STORAGE_QUOTA_MB` | No | Positive whole-number per-user quota in MiB; defaults to `250` |
 
 Set public Supabase environment variables in the build environment as well as
 the runtime environment so Next.js can allow the project's private signed-image
 URLs. Only the publishable key belongs in frontend environment variables. Do
-not add a Supabase service-role key to `NEXT_PUBLIC_*` variables.
+not add `SUPABASE_SECRET_KEY` to a `NEXT_PUBLIC_*` variable.
 
 ## Project structure
 

@@ -9,6 +9,13 @@ const migration = await readFile(
   ),
   "utf8",
 );
+const referencePermissionMigration = await readFile(
+  new URL(
+    "../supabase/migrations/20261128224000_clothing_image_reference_read_permission.sql",
+    import.meta.url,
+  ),
+  "utf8",
+);
 const server = await readFile(
   new URL("../src/lib/wardrobe/server.ts", import.meta.url),
   "utf8",
@@ -42,5 +49,16 @@ test("account cleanup reads the queue through the server-only admin client", () 
   assert.match(cleanupWorker, /const admin = createAdminClient\(\)/);
   assert.match(cleanupWorker, /\.from\("account_storage_cleanup_jobs"\)/);
   assert.match(adminClient, /import "server-only"/);
-  assert.match(adminClient, /process\.env\.SUPABASE_SERVICE_ROLE_KEY/);
+  assert.match(adminClient, /process\.env\.SUPABASE_SECRET_KEY/);
+});
+
+test("reference-count reads are granted only to the server service role", () => {
+  assert.match(
+    referencePermissionMigration,
+    /grant select on table public\.clothing_items to service_role;/i,
+  );
+  assert.doesNotMatch(
+    referencePermissionMigration,
+    /grant[^;]*\bto\s+(?:public|anon|authenticated)\b/i,
+  );
 });

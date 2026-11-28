@@ -44,7 +44,7 @@ export async function getAuthenticatedRequest(
   request: Request,
 ): Promise<AuthenticatedRequest | NextResponse> {
   const environment = getSupabaseEnvironment();
-  if (!environment || !process.env.SUPABASE_SERVICE_ROLE_KEY) {
+  if (!environment || !process.env.SUPABASE_SECRET_KEY) {
     return NextResponse.json(
       { error: "Wardrobe storage is not configured on this server." },
       { status: 503 },

@@ -4,6 +4,10 @@ import { redirect } from "next/navigation";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getSupabaseEnvironment } from "@/lib/supabase/env";
 import { createClient } from "@/lib/supabase/server";
+import {
+  canRemoveUnreferencedImage,
+  formatSafeCleanupError,
+} from "@/lib/wardrobe/cleanup-safety.mjs";
 import type { ClothingRecord, ClothingView } from "@/lib/wardrobe/types";
 
 const bucketName = "wardrobe-images";
@@ -72,10 +76,10 @@ export async function removeUserStorageFiles(
 
 export function getWardrobeSetupMessage(): string | null {
   if (!getSupabaseEnvironment()) {
-    return "Connect Supabase and configure the server-only service-role key to manage wardrobe items. See the setup instructions in the README.";
+    return "Connect Supabase and configure the server-only secret API key to manage wardrobe items. See the setup instructions in the README.";
   }
-  if (!process.env.SUPABASE_SERVICE_ROLE_KEY) {
-    return "Add SUPABASE_SERVICE_ROLE_KEY to the server environment to enable secure image uploads and cleanup.";
+  if (!process.env.SUPABASE_SECRET_KEY) {
+    return "Add SUPABASE_SECRET_KEY to the server environment to enable secure image uploads and cleanup.";
   }
   return null;
 }
@@ -105,11 +109,14 @@ export async function processPendingStorageCleanup(
     if (referenceError) {
       console.error(
         "Wardrobe image references could not be checked before cleanup:",
-        referenceError.message,
+        formatSafeCleanupError(referenceError),
       );
       continue;
     }
-    if ((count ?? 0) > 0) {
+    if (!canRemoveUnreferencedImage(referenceError, count)) {
+      console.error(
+        "Wardrobe image reference count was not confirmed as zero; the image remains queued.",
+      );
       continue;
     }
 

@@ -1,43 +1,75 @@
 import assert from "node:assert/strict";
-import { Buffer } from "node:buffer";
+import { readFile } from "node:fs/promises";
 import test from "node:test";
 import { createClient } from "@supabase/supabase-js";
-import { getJwtRoleClaim } from "../src/lib/supabase/admin-key.mjs";
+import {
+  getAdminClientOptions,
+  isSupabaseSecretKey,
+} from "../src/lib/supabase/admin-key.mjs";
 
-function fakeJwt(role) {
-  const payload = Buffer.from(JSON.stringify({ role })).toString("base64url");
-  return `header.${payload}.signature`;
-}
+const fakeSecretKey = "sb_secret_fake_key_for_mock_requests";
+const adminSource = await readFile(
+  new URL("../src/lib/supabase/admin.ts", import.meta.url),
+  "utf8",
+);
 
-test("identifies only the legacy JWT service_role claim without exposing the token", () => {
-  assert.equal(getJwtRoleClaim(fakeJwt("service_role")), "service_role");
-  assert.equal(getJwtRoleClaim(fakeJwt("authenticated")), "authenticated");
-  assert.equal(getJwtRoleClaim("sb_secret_fake_test_key"), null);
-  assert.equal(getJwtRoleClaim("not-a-jwt"), null);
-  assert.equal(getJwtRoleClaim(""), null);
+test("validates the opaque secret-key prefix without decoding JWT claims", () => {
+  assert.equal(isSupabaseSecretKey(fakeSecretKey), true);
+  assert.equal(isSupabaseSecretKey("sb_secret_"), false);
+  assert.equal(isSupabaseSecretKey("sb_secret_ bad"), false);
+  assert.equal(isSupabaseSecretKey("sb_publishable_fake_key"), false);
+  assert.equal(isSupabaseSecretKey("legacy.service.role.jwt"), false);
+  assert.equal(isSupabaseSecretKey(""), false);
+  assert.equal(isSupabaseSecretKey(undefined), false);
 });
 
-test("the installed SDK sends an opaque sb_secret key as a PostgREST bearer token", async () => {
-  const dummyKey = "sb_secret_fake_key_for_mock_fetch";
-  let observedHeaders;
-  const client = createClient("https://example.invalid", dummyKey, {
-    auth: { autoRefreshToken: false, persistSession: false },
-    global: {
-      fetch: async (_input, init) => {
-        observedHeaders = new Headers(init?.headers);
-        return new Response("[]", {
-          status: 200,
-          headers: { "content-type": "application/json" },
-        });
+test("admin client sends its secret on SDK server requests", async () => {
+  const observedHeaders = [];
+  const client = createClient(
+    "https://example.invalid",
+    fakeSecretKey,
+    {
+      ...getAdminClientOptions(),
+      global: {
+        fetch: async (_input, init) => {
+          observedHeaders.push(new Headers(init?.headers));
+          return new Response("[]", {
+            status: 200,
+            headers: { "content-type": "application/json" },
+          });
+        },
       },
     },
-  });
+  );
 
   await client.from("account_storage_cleanup_jobs").select("user_id");
+  await client.rpc("reserve_wardrobe_upload", {
+    p_user_id: "test-user",
+    p_reserved_bytes: 1,
+    p_quota_bytes: 10,
+  });
+  await client.storage.from("wardrobe-images").list("test-user");
+  await client.auth.admin.listUsers();
 
-  assert.equal(
-    observedHeaders.get("authorization"),
-    `Bearer ${dummyKey}`,
-  );
-  assert.equal(observedHeaders.get("apikey"), dummyKey);
+  assert.equal(observedHeaders.length, 4);
+  for (const headers of observedHeaders) {
+    assert.equal(headers.get("apikey"), fakeSecretKey);
+    assert.equal(headers.get("authorization"), `Bearer ${fakeSecretKey}`);
+  }
+});
+
+test("admin client disables session persistence, refresh, and URL detection", () => {
+  const options = getAdminClientOptions();
+  assert.deepEqual(options.auth, {
+    autoRefreshToken: false,
+    persistSession: false,
+    detectSessionInUrl: false,
+  });
+});
+
+test("the secret environment variable is confined to the server-only admin module", () => {
+  assert.match(adminSource, /import "server-only";/);
+  assert.match(adminSource, /process\.env\.SUPABASE_SECRET_KEY/);
+  assert.doesNotMatch(adminSource, /NEXT_PUBLIC_SUPABASE_SECRET_KEY/);
+  assert.doesNotMatch(adminSource, /SUPABASE_SERVICE_ROLE_KEY/);
 });

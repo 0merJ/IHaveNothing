@@ -1,15 +1,20 @@
-import { Buffer } from "node:buffer";
+const secretKeyPrefix = "sb_secret_";
 
-export function getJwtRoleClaim(key) {
-  const parts = key.split(".");
-  if (parts.length !== 3 || parts[1].length > 16_384) {
-    return null;
-  }
+export function isSupabaseSecretKey(key) {
+  return (
+    typeof key === "string" &&
+    key.startsWith(secretKeyPrefix) &&
+    key.length > secretKeyPrefix.length &&
+    !/[\u0000-\u0020\u007f]/.test(key)
+  );
+}
 
-  try {
-    const claims = JSON.parse(Buffer.from(parts[1], "base64url").toString("utf8"));
-    return typeof claims.role === "string" ? claims.role : null;
-  } catch {
-    return null;
-  }
+export function getAdminClientOptions() {
+  return {
+    auth: {
+      autoRefreshToken: false,
+      persistSession: false,
+      detectSessionInUrl: false,
+    },
+  };
 }

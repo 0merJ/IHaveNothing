@@ -20,7 +20,7 @@ async function releaseDeletionLock(
 
 export async function DELETE(request: NextRequest) {
   const environment = getSupabaseEnvironment();
-  if (!environment || !process.env.SUPABASE_SERVICE_ROLE_KEY) {
+  if (!environment || !process.env.SUPABASE_SECRET_KEY) {
     return NextResponse.json(
       { error: "Account deletion is not configured on this server." },
       { status: 503 },
