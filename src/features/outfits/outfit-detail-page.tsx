@@ -1,40 +1,15 @@
-"use client";
-
 import Link from "next/link";
-import { useState } from "react";
 import {
-  ActionButton,
   ActionLink,
-  EmptyState,
-  FavouriteButton,
   Icon,
   ImageFrame,
-  LastWornLabel,
-  Modal,
-  OutfitComposition,
   PageHeading,
   TagChip,
 } from "@/components/wardrobe-ui";
-import { useMockPreview } from "@/features/mock-preview-context";
-import { getItemsForOutfit, outfits } from "@/lib/mock-wardrobe";
+import { OutfitDeleteButton } from "@/features/outfits/outfit-delete-button";
+import type { OutfitSummary } from "@/lib/outfits/types";
 
-export function OutfitDetailPage({ outfitId }: { outfitId: string }) {
-  const outfit = outfits.find((candidate) => candidate.id === outfitId);
-  const { showNotice } = useMockPreview();
-  const [showDeleteDialog, setShowDeleteDialog] = useState(false);
-
-  if (!outfit) {
-    return (
-      <EmptyState
-        description="This sample combination is not in the preview collection."
-        title="We couldn't find that outfit."
-        action={<ActionLink href="/app/outfits">Back to outfits</ActionLink>}
-      />
-    );
-  }
-
-  const items = getItemsForOutfit(outfit);
-
+export function OutfitDetailPage({ outfit }: { outfit: OutfitSummary }) {
   return (
     <div>
       <Link
@@ -43,81 +18,66 @@ export function OutfitDetailPage({ outfitId }: { outfitId: string }) {
       >
         <Icon name="arrow-left" size={15} /> My Outfits
       </Link>
+
       <div className="grid gap-8 lg:grid-cols-[minmax(0,1.1fr)_minmax(320px,0.9fr)] lg:gap-12">
-        <div>
-          <div className="relative">
-            <OutfitComposition
-              aspectClass="aspect-[4/5]"
-              className="max-h-[760px]"
-              itemIds={outfit.itemIds}
-            />
-            <div className="absolute top-3 right-3">
-              <FavouriteButton outfit={outfit} />
+        <section>
+          {outfit.items.length ? (
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+              {outfit.items.map((item, index) => (
+                <Link
+                  className="group focus-ring block"
+                  href={`/app/wardrobe/${item.id}`}
+                  key={item.id}
+                  prefetch={false}
+                >
+                  <ImageFrame
+                    alt={item.name}
+                    className="aspect-[4/5]"
+                    priority={index === 0}
+                    src={item.image}
+                  />
+                  <p className="mt-2 truncate text-xs font-medium">{item.name}</p>
+                  <p className="mt-1 text-[0.65rem] text-[var(--muted)]">
+                    {item.category}
+                  </p>
+                </Link>
+              ))}
             </div>
-          </div>
-          <div className="mt-7 grid grid-cols-2 gap-3 sm:grid-cols-3">
-            {items.map((item) => (
-              <Link
-                className="focus-ring group block"
-                href={`/app/wardrobe/${item.id}`}
-                key={item.id}
-              >
-                <ImageFrame
-                  alt={item.name}
-                  className="aspect-[4/5]"
-                  src={item.image}
-                />
-                <p className="mt-2 truncate text-xs font-medium">{item.name}</p>
-                <p className="mt-1 text-[0.65rem] text-[var(--muted)]">
-                  {item.category}
-                </p>
-              </Link>
-            ))}
-          </div>
-        </div>
+          ) : (
+            <div className="flex aspect-[4/3] flex-col items-center justify-center border border-dashed border-[var(--line)] bg-white/40 px-6 text-center">
+              <Icon name="outfit" size={28} />
+              <p className="mt-3 text-sm font-medium">No clothing in this outfit</p>
+              <p className="mt-1 text-xs leading-5 text-[var(--muted)]">
+                Edit it whenever you are ready to add a piece.
+              </p>
+            </div>
+          )}
+        </section>
 
         <section>
           <PageHeading
             eyebrow="A combination from your wardrobe"
             title={outfit.name}
-            description={outfit.description}
+            description={outfit.description || undefined}
           />
-          <div className="flex flex-wrap gap-2">
-            {outfit.tags.map((tag) => (
-              <TagChip key={tag}>{tag}</TagChip>
-            ))}
-          </div>
+          {outfit.tags.length ? (
+            <div className="flex flex-wrap gap-2">
+              {outfit.tags.map((tag) => (
+                <TagChip key={tag.id}>{tag.name}</TagChip>
+              ))}
+            </div>
+          ) : null}
 
-          <div className="mt-8 grid grid-cols-2 border-y border-[var(--line)] py-5">
-            <div className="border-r border-[var(--line)] pr-4">
-              <p className="text-[0.65rem] font-semibold tracking-[0.15em] text-[var(--muted)] uppercase">
-                Worn
-              </p>
-              <p className="display-font mt-1 text-2xl">
-                {outfit.wears} {outfit.wears === 1 ? "time" : "times"}
-              </p>
-            </div>
-            <div className="pl-5">
-              <p className="text-[0.65rem] font-semibold tracking-[0.15em] text-[var(--muted)] uppercase">
-                Last worn
-              </p>
-              <p className="mt-2 text-sm text-[var(--foreground)]">
-                <LastWornLabel value={outfit.lastWorn} />
-              </p>
-            </div>
+          <div className="mt-8 border-y border-[var(--line)] py-5">
+            <p className="text-[0.65rem] font-semibold tracking-[0.15em] text-[var(--muted)] uppercase">
+              Pieces
+            </p>
+            <p className="display-font mt-1 text-2xl">
+              {outfit.item_count} {outfit.item_count === 1 ? "item" : "items"}
+            </p>
           </div>
 
           <div className="mt-7 flex flex-wrap gap-3">
-            <ActionButton
-              icon="check"
-              onClick={() =>
-                showNotice(
-                  "Wear tracking is not connected in this preview. No wear event was recorded.",
-                )
-              }
-            >
-              I wore this
-            </ActionButton>
             <ActionLink
               href={`/app/outfits/new?edit=${outfit.id}`}
               icon="edit"
@@ -125,13 +85,7 @@ export function OutfitDetailPage({ outfitId }: { outfitId: string }) {
             >
               Edit outfit
             </ActionLink>
-            <ActionButton
-              icon="trash"
-              onClick={() => setShowDeleteDialog(true)}
-              variant="quiet"
-            >
-              Delete
-            </ActionButton>
+            <OutfitDeleteButton outfitId={outfit.id} />
           </div>
 
           <div className="mt-12 border-t border-[var(--line)] pt-7">
@@ -139,44 +93,33 @@ export function OutfitDetailPage({ outfitId }: { outfitId: string }) {
               The full combination
             </p>
             <h2 className="display-font text-3xl tracking-[-0.035em]">
-              {items.length} pieces
+              Clothing items
             </h2>
-            <ul className="mt-4 divide-y divide-[var(--line)]">
-              {items.map((item) => (
-                <li key={item.id}>
-                  <Link
-                    className="focus-ring flex items-center justify-between gap-4 py-3 text-sm hover:text-[var(--accent)]"
-                    href={`/app/wardrobe/${item.id}`}
-                  >
-                    <span>{item.name}</span>
-                    <span className="text-xs text-[var(--muted)]">
-                      {item.category}
-                    </span>
-                  </Link>
-                </li>
-              ))}
-            </ul>
+            {outfit.items.length ? (
+              <ul className="mt-4 divide-y divide-[var(--line)]">
+                {outfit.items.map((item) => (
+                  <li key={item.id}>
+                    <Link
+                      className="focus-ring flex items-center justify-between gap-4 py-3 text-sm hover:text-[var(--accent)]"
+                      href={`/app/wardrobe/${item.id}`}
+                      prefetch={false}
+                    >
+                      <span>{item.name}</span>
+                      <span className="text-xs text-[var(--muted)]">
+                        {item.category}
+                      </span>
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="mt-3 text-sm text-[var(--muted)]">
+                Items removed from your wardrobe are automatically removed from this outfit.
+              </p>
+            )}
           </div>
         </section>
       </div>
-
-      {showDeleteDialog ? (
-        <Modal
-          description="Outfit deletion is unavailable in this preview. This sample combination and its pieces will remain unchanged."
-          onClose={() => setShowDeleteDialog(false)}
-          title="Delete this outfit?"
-        >
-          <ActionButton
-            onClick={() => {
-              setShowDeleteDialog(false);
-              showNotice("No outfit data was changed.");
-            }}
-            variant="secondary"
-          >
-            Close
-          </ActionButton>
-        </Modal>
-      ) : null}
     </div>
   );
 }

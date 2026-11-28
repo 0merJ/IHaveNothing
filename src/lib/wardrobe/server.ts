@@ -227,9 +227,23 @@ async function getAuthenticatedWardrobeClient() {
   return { supabase, userId: data.user.id };
 }
 
-async function addSignedImageUrls(
+export async function addSignedImageUrls(
   supabase: Awaited<ReturnType<typeof createClient>>,
-  records: ClothingRecord[],
+  records: (
+    Pick<
+      ClothingRecord,
+      | "id"
+      | "user_id"
+      | "name"
+      | "category"
+      | "subcategory"
+      | "colour"
+      | "brand"
+      | "image_path"
+      | "created_at"
+    > &
+      Partial<Pick<ClothingRecord, "notes" | "updated_at">>
+  )[],
   tagsByItemId: ReadonlyMap<string, WardrobeTag[]> = new Map(),
 ): Promise<ClothingView[]> {
   const signedUrls = new Map<string, string>();
@@ -269,9 +283,9 @@ async function addSignedImageUrls(
       subcategory: record.subcategory,
       colour: record.colour,
       brand: record.brand,
-      notes: record.notes,
+      notes: record.notes ?? null,
       created_at: record.created_at,
-      updated_at: record.updated_at,
+      updated_at: record.updated_at ?? record.created_at,
       image,
       tags: tagsByItemId.get(record.id) ?? [],
     };

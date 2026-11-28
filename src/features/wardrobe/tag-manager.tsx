@@ -22,9 +22,13 @@ function sortedTags(tags: WardrobeTag[]): WardrobeTag[] {
 export function TagManager({
   initialTags,
   onTagsChanged,
+  apiBase = "/api/wardrobe/tags",
+  tagKind = "clothing",
 }: {
   initialTags: WardrobeTag[];
   onTagsChanged: (tags: WardrobeTag[]) => void;
+  apiBase?: string;
+  tagKind?: "clothing" | "outfit";
 }) {
   const router = useRouter();
   const [tags, setTags] = useState(initialTags);
@@ -74,7 +78,7 @@ export function TagManager({
     setErrorMessage(null);
     setIsSaving(true);
     try {
-      const { tag } = await submitTagMutation("/api/wardrobe/tags", "POST", {
+      const { tag } = await submitTagMutation(apiBase, "POST", {
         name: newName,
       });
       if (!tag) {
@@ -102,7 +106,7 @@ export function TagManager({
     setIsSaving(true);
     try {
       const { tag } = await submitTagMutation(
-        `/api/wardrobe/tags/${editingId}`,
+        `${apiBase}/${editingId}`,
         "PATCH",
         { name: editingName },
       );
@@ -126,7 +130,7 @@ export function TagManager({
     setErrorMessage(null);
     setIsSaving(true);
     try {
-      await submitTagMutation(`/api/wardrobe/tags/${tag.id}`, "DELETE");
+      await submitTagMutation(`${apiBase}/${tag.id}`, "DELETE");
       updateTags(tags.filter((current) => current.id !== tag.id));
       setDeleteId(null);
       setMessage(`“${tag.name}” and its item links were removed.`);
@@ -155,8 +159,8 @@ export function TagManager({
 
       {isOpen ? (
         <Modal
-          description="Create and organise reusable clothing tags. Deleting a tag removes its item links, not the clothing."
-          eyebrow="Wardrobe organisation"
+          description={`Create and organise reusable ${tagKind} tags. Deleting a tag removes its links, not the ${tagKind === "outfit" ? "outfits" : "clothing"}.`}
+          eyebrow={tagKind === "outfit" ? "Outfit organisation" : "Wardrobe organisation"}
           onClose={() => {
             if (!isSaving) {
               setIsOpen(false);
@@ -260,7 +264,7 @@ export function TagManager({
                   {deleteId === tag.id ? (
                     <div className="mt-3 border border-[var(--line)] bg-white/50 p-3">
                       <p className="text-sm">
-                        Delete “{tag.name}”? Clothing items will be kept.
+                        Delete “{tag.name}”? {tagKind === "outfit" ? "Outfits" : "Clothing items"} will be kept.
                       </p>
                       <div className="mt-3 flex gap-2">
                         <ActionButton
@@ -285,7 +289,7 @@ export function TagManager({
             </ul>
           ) : (
             <p className="mt-5 border border-dashed border-[var(--line)] px-4 py-6 text-center text-sm text-[var(--muted)]">
-              No clothing tags yet. Create one to start organising your wardrobe.
+              No {tagKind} tags yet. Create one to start organising your {tagKind === "outfit" ? "outfits" : "wardrobe"}.
             </p>
           )}
         </Modal>

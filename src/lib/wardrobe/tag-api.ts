@@ -77,6 +77,7 @@ export async function parseTagNameRequest(
 export function tagMutationErrorResponse(
   action: "create" | "rename",
   error: { code?: string; message: string },
+  scope: "clothing" | "outfit" = "clothing",
 ): NextResponse {
   if (error.code === "23505") {
     return NextResponse.json(
@@ -86,7 +87,7 @@ export function tagMutationErrorResponse(
   }
 
   console.error(
-    `Clothing tag ${action} failed:`,
+    `${scope === "outfit" ? "Outfit" : "Clothing"} tag ${action} failed:`,
     error.code ?? "unknown database error",
   );
   return NextResponse.json(

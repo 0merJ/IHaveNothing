@@ -2,8 +2,8 @@
 
 A personal digital wardrobe built with Next.js, TypeScript, Tailwind CSS, and
 Supabase. Clothing items, private image storage, and account authentication use
-Supabase. Outfit features remain clearly labelled preview functionality until
-their implementation phases.
+Supabase. Saved outfit creation, browsing, editing, and organisation also use
+authenticated Supabase data.
 
 ## Requirements
 
@@ -60,8 +60,10 @@ sign-in require a configured Supabase project. In development only, `/app`
 shows a preview when Supabase is absent. Wardrobe routes display setup guidance
 instead of pretending preview clothing is saved. With Supabase configured,
 users can create, browse, edit, and delete their own clothing items, manage
-reusable clothing tags, and filter their wardrobe by tags. Outfit
-creation, favourites, wear tracking, and discovery remain preview-only.
+reusable clothing tags, and filter their wardrobe by tags. Users can also
+create, browse, edit, and delete outfits, compose them from existing clothing,
+and manage outfit-specific tags. Favourites, wear tracking, and discovery
+remain preview-only.
 
 The preview loads fashion images from Unsplash and therefore needs an internet
 connection for those images.
@@ -184,6 +186,13 @@ uniqueness, owner-safe foreign keys, indexes, and RLS policies are defined by
 the earlier wardrobe schema migration; the Phase 5 migration does not weaken
 those protections.
 
+The Phase 6 migration, `20261128231100_outfit_management.sql`, adds indexes for
+outfit browsing and authenticated security-invoker functions for atomic outfit
+create/update, association replacement, filtered/paginated outfit lists, and
+paginated wardrobe searches used by the outfit builder. It relies on the
+existing owner-composite foreign keys, grants, and RLS policies; it does not
+add privileged access or modify the existing table policies.
+
 Composite foreign keys include `user_id` on relationships, preventing users
 from connecting their records to another user's outfits, clothing, or tags.
 Deleting a clothing item cascades only its item/tag relationships; outfits
@@ -234,6 +243,16 @@ With local Supabase or a configured test project:
 10. Select multiple tags on My Wardrobe and verify an item matching any
     selected tag is shown. Combine tag selection with category and search,
     then clear the filters.
+11. Apply `20261128231100_outfit_management.sql` locally, then create an outfit
+   with no clothing, add and remove clothing, edit its name/description, and
+   delete it. Verify the clothing records and outfit tags remain after outfit
+   deletion.
+12. Create outfit tags with names that differ only by case, assign reusable tags
+   to several outfits, and verify outfit tag filters use OR matching while
+   combining with name search and sorting.
+13. In two authenticated accounts, verify outfit lists, outfit tags, clothing
+   choices, and all mutations remain isolated. Delete a clothing item linked
+   to an outfit and confirm only its association is removed.
 
 Do not use the SQL editor as the only RLS check; it normally runs with elevated
 database privileges rather than a user's authenticated role. Static checks and
