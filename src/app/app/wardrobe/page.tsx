@@ -5,10 +5,9 @@ import {
   WardrobeSetupState,
 } from "@/features/wardrobe/wardrobe-states";
 import {
-  getWardrobeItems,
+  getWardrobePageData,
   getWardrobeSetupMessage,
 } from "@/lib/wardrobe/server";
-import type { ClothingView } from "@/lib/wardrobe/types";
 
 export const metadata: Metadata = {
   title: "My Wardrobe",
@@ -20,12 +19,12 @@ export default async function WardrobeRoute() {
     return <WardrobeSetupState message={setupMessage} />;
   }
 
-  let items: ClothingView[];
+  let wardrobeData: Awaited<ReturnType<typeof getWardrobePageData>>;
   try {
-    items = await getWardrobeItems();
+    wardrobeData = await getWardrobePageData();
   } catch (error) {
     console.error("Wardrobe page could not load:", error);
     return <WardrobeLoadError />;
   }
-  return <WardrobePage items={items} />;
+  return <WardrobePage items={wardrobeData.items} tags={wardrobeData.tags} />;
 }

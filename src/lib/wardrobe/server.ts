@@ -8,7 +8,11 @@ import {
   canRemoveUnreferencedImage,
   formatSafeCleanupError,
 } from "@/lib/wardrobe/cleanup-safety.mjs";
-import type { ClothingRecord, ClothingView } from "@/lib/wardrobe/types";
+import type {
+  ClothingRecord,
+  ClothingView,
+  WardrobeTag,
+} from "@/lib/wardrobe/types";
 
 const bucketName = "wardrobe-images";
 const signedUrlLifetimeSeconds = 60 * 60;
@@ -226,6 +230,7 @@ async function getAuthenticatedWardrobeClient() {
 async function addSignedImageUrls(
   supabase: Awaited<ReturnType<typeof createClient>>,
   records: ClothingRecord[],
+  tagsByItemId: ReadonlyMap<string, WardrobeTag[]> = new Map(),
 ): Promise<ClothingView[]> {
   const signedUrls = new Map<string, string>();
 
@@ -268,6 +273,7 @@ async function addSignedImageUrls(
       created_at: record.created_at,
       updated_at: record.updated_at,
       image,
+      tags: tagsByItemId.get(record.id) ?? [],
     };
   });
 }
@@ -301,10 +307,135 @@ async function getAllClothingRecords(
   }
 }
 
-export async function getWardrobeItems(): Promise<ClothingView[]> {
+async function getUserClothingTags(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  userId: string,
+): Promise<WardrobeTag[]> {
+  const tags: WardrobeTag[] = [];
+  const pageSize = 1000;
+
+  for (let offset = 0; ; offset += pageSize) {
+    const { data, error } = await supabase
+      .from("tags")
+      .select("id, name")
+      .eq("user_id", userId)
+      .eq("scope", "clothing")
+      .order("name", { ascending: true })
+      .range(offset, offset + pageSize - 1);
+
+    if (error) {
+      throw new Error(`Could not load clothing tags: ${error.message}`);
+    }
+
+    const page = (data ?? []) as WardrobeTag[];
+    tags.push(...page);
+    if (page.length < pageSize) {
+      return tags;
+    }
+  }
+}
+
+async function getClothingTagAssignments(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  userId: string,
+  itemIds?: string[],
+): Promise<{ clothing_item_id: string; tag_id: string }[]> {
+  if (itemIds && itemIds.length === 0) {
+    return [];
+  }
+
+  const assignments: { clothing_item_id: string; tag_id: string }[] = [];
+  const pageSize = 1000;
+
+  for (let offset = 0; ; offset += pageSize) {
+    let query = supabase
+      .from("clothing_item_tags")
+      .select("clothing_item_id, tag_id")
+      .eq("user_id", userId)
+      .eq("scope", "clothing")
+      .order("clothing_item_id", { ascending: true })
+      .order("tag_id", { ascending: true })
+      .range(offset, offset + pageSize - 1);
+
+    if (itemIds) {
+      query = query.in("clothing_item_id", itemIds);
+    }
+
+    const { data, error } = await query;
+    if (error) {
+      throw new Error(`Could not load clothing tag assignments: ${error.message}`);
+    }
+
+    const page = (data ?? []) as {
+      clothing_item_id: string;
+      tag_id: string;
+    }[];
+    assignments.push(...page);
+    if (page.length < pageSize) {
+      return assignments;
+    }
+  }
+}
+
+function mapClothingTags(
+  assignments: { clothing_item_id: string; tag_id: string }[],
+  tags: WardrobeTag[],
+): Map<string, WardrobeTag[]> {
+  const tagsById = new Map(tags.map((tag) => [tag.id, tag]));
+  const tagsByItemId = new Map<string, WardrobeTag[]>();
+
+  for (const assignment of assignments) {
+    const tag = tagsById.get(assignment.tag_id);
+    if (!tag) {
+      continue;
+    }
+    const itemTags = tagsByItemId.get(assignment.clothing_item_id) ?? [];
+    itemTags.push(tag);
+    tagsByItemId.set(assignment.clothing_item_id, itemTags);
+  }
+
+  return tagsByItemId;
+}
+
+export async function getWardrobePageData(): Promise<{
+  items: ClothingView[];
+  tags: WardrobeTag[];
+}> {
   const { supabase, userId } = await getAuthenticatedWardrobeClient();
-  const records = await getAllClothingRecords(supabase, userId);
-  return addSignedImageUrls(supabase, records);
+  const [records, tags, assignments] = await Promise.all([
+    getAllClothingRecords(supabase, userId),
+    getUserClothingTags(supabase, userId),
+    getClothingTagAssignments(supabase, userId),
+  ]);
+  return {
+    items: await addSignedImageUrls(
+      supabase,
+      records,
+      mapClothingTags(assignments, tags),
+    ),
+    tags,
+  };
+}
+
+export async function getWardrobeTags(): Promise<{
+  tags: WardrobeTag[] | null;
+  error: string | null;
+}> {
+  const { supabase, userId } = await getAuthenticatedWardrobeClient();
+  try {
+    return {
+      tags: await getUserClothingTags(supabase, userId),
+      error: null,
+    };
+  } catch (error) {
+    return {
+      tags: null,
+      error:
+        error instanceof Error
+          ? error.message
+          : "Could not load clothing tags.",
+    };
+  }
 }
 
 export async function getDashboardWardrobeData(): Promise<{
@@ -345,6 +476,7 @@ export async function getDashboardWardrobeData(): Promise<{
 
 export async function getClothingItemDetails(itemId: string): Promise<{
   item: ClothingView | null;
+  availableTags: WardrobeTag[];
   relatedOutfits: {
     id: string;
     name: string;
@@ -366,10 +498,21 @@ export async function getClothingItemDetails(itemId: string): Promise<{
     throw new Error(`Could not load clothing item: ${error.message}`);
   }
   if (!data) {
-    return { item: null, relatedOutfits: [] };
+    return { item: null, availableTags: [], relatedOutfits: [] };
   }
 
-  const item = (await addSignedImageUrls(supabase, [data as ClothingRecord]))[0];
+  const [availableTags, assignments] = await Promise.all([
+    getUserClothingTags(supabase, userId),
+    getClothingTagAssignments(supabase, userId, [itemId]),
+  ]);
+  const itemTags = mapClothingTags(assignments, availableTags).get(itemId) ?? [];
+  const item = (
+    await addSignedImageUrls(
+      supabase,
+      [data as ClothingRecord],
+      new Map([[itemId, itemTags]]),
+    )
+  )[0];
   if (!item) {
     throw new Error(`Could not prepare clothing item ${itemId}.`);
   }
@@ -388,7 +531,7 @@ export async function getClothingItemDetails(itemId: string): Promise<{
 
   const outfitIds = (outfitItems ?? []).map((row) => row.outfit_id as string);
   if (!outfitIds.length) {
-    return { item, relatedOutfits: [] };
+    return { item, availableTags, relatedOutfits: [] };
   }
 
   const { data: outfits, error: outfitsError } = await supabase
@@ -404,6 +547,7 @@ export async function getClothingItemDetails(itemId: string): Promise<{
 
   return {
     item,
+    availableTags,
     relatedOutfits: (outfits ?? []) as {
       id: string;
       name: string;

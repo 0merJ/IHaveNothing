@@ -253,10 +253,12 @@ export function TagChip({
   children,
   selected = false,
   onClick,
+  ariaLabel,
 }: {
   children: ReactNode;
   selected?: boolean;
   onClick?: () => void;
+  ariaLabel?: string;
 }) {
   const className = `inline-flex min-h-7 items-center border px-2.5 text-[0.68rem] tracking-wide transition-colors ${
     selected
@@ -268,6 +270,7 @@ export function TagChip({
     return (
       <button
         aria-pressed={selected}
+        aria-label={ariaLabel}
         className={`focus-ring ${className}`}
         onClick={onClick}
         type="button"

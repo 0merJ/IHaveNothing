@@ -8,6 +8,11 @@ export const clothingCategories = [
 
 export type ClothingCategory = (typeof clothingCategories)[number];
 
+export type WardrobeTag = {
+  id: string;
+  name: string;
+};
+
 export type ClothingRecord = {
   id: string;
   user_id: string;
@@ -28,6 +33,7 @@ export type ClothingView = Omit<
   "user_id" | "image_path" | "metadata"
 > & {
   image: string;
+  tags: WardrobeTag[];
 };
 
 export type ClothingCardItem = Pick<

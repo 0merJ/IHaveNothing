@@ -217,6 +217,42 @@ export function validateClothingFields(
   };
 }
 
+export async function validateOwnedClothingTagIds(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  userId: string,
+  tagIds: string[],
+): Promise<{ error: string | null; status: number }> {
+  if (tagIds.length === 0) {
+    return { error: null, status: 200 };
+  }
+
+  const { data, error } = await supabase
+    .from("tags")
+    .select("id")
+    .eq("user_id", userId)
+    .eq("scope", "clothing")
+    .in("id", tagIds);
+
+  if (error) {
+    console.error(
+      "Clothing tag ownership could not be verified:",
+      error.code ?? "unknown database error",
+    );
+    return {
+      error: "Selected tags could not be verified. Please try again.",
+      status: 500,
+    };
+  }
+  if ((data ?? []).length !== tagIds.length) {
+    return {
+      error: "One or more selected tags are invalid.",
+      status: 400,
+    };
+  }
+
+  return { error: null, status: 200 };
+}
+
 export async function validateImage(
   entry: FormDataEntryValue | null,
 ): Promise<{ image: ValidatedImage; error: null } | { image: null; error: string }> {

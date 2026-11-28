@@ -7,55 +7,44 @@ import {
   EmptyState,
   PageHeading,
   SearchField,
+  TagChip,
 } from "@/components/wardrobe-ui";
 import { useSearchParams } from "next/navigation";
+import { filterWardrobeItems } from "@/lib/wardrobe/filter-items.mjs";
 import {
   clothingCategories,
   type ClothingCategory,
   type ClothingView,
+  type WardrobeTag,
 } from "@/lib/wardrobe/types";
+import { TagManager } from "@/features/wardrobe/tag-manager";
 
 type CategoryFilter = "All" | ClothingCategory;
 type SortMode = "newest" | "oldest" | "name";
 
-export function WardrobePage({ items }: { items: ClothingView[] }) {
+export function WardrobePage({
+  items,
+  tags,
+}: {
+  items: ClothingView[];
+  tags: WardrobeTag[];
+}) {
   const searchParams = useSearchParams();
   const [category, setCategory] = useState<CategoryFilter>("All");
   const [sortMode, setSortMode] = useState<SortMode>("newest");
   const [search, setSearch] = useState("");
+  const [selectedTagIds, setSelectedTagIds] = useState<string[]>([]);
 
-  const filteredItems = useMemo(() => {
-    const query = search.trim().toLowerCase();
-    return items
-      .filter((item) => category === "All" || item.category === category)
-      .filter(
-        (item) =>
-          !query ||
-          [
-            item.name,
-            item.category,
-            item.subcategory,
-            item.brand,
-            item.colour,
-            item.notes,
-          ]
-            .filter(Boolean)
-            .join(" ")
-            .toLowerCase()
-            .includes(query),
-      )
-      .sort((first, second) => {
-        if (sortMode === "name") {
-          return (first.name ?? first.category).localeCompare(
-            second.name ?? second.category,
-          );
-        }
-        const order =
-          new Date(second.created_at).getTime() -
-          new Date(first.created_at).getTime();
-        return sortMode === "newest" ? order : -order;
-      });
-  }, [category, items, search, sortMode]);
+  const filteredItems = useMemo(
+    () =>
+      filterWardrobeItems(items, {
+        category,
+        search,
+        tagIds: selectedTagIds,
+        sortMode,
+      }),
+    [category, items, search, selectedTagIds, sortMode],
+  );
 
   const warning = searchParams.get("warning");
 
@@ -75,9 +64,21 @@ export function WardrobePage({ items }: { items: ClothingView[] }) {
         title="My Wardrobe"
         description="A visual home for everything you love to wear."
         action={
-          <ActionLink href="/app/wardrobe/new" icon="plus">
-            Add clothing
-          </ActionLink>
+          <div className="flex flex-wrap gap-3">
+            <TagManager
+              initialTags={tags}
+              onTagsChanged={(nextTags) => {
+                setSelectedTagIds((selected) =>
+                  selected.filter((id) =>
+                    nextTags.some((tag) => tag.id === id),
+                  ),
+                );
+              }}
+            />
+            <ActionLink href="/app/wardrobe/new" icon="plus">
+              Add clothing
+            </ActionLink>
+          </div>
         }
       />
 
@@ -126,19 +127,52 @@ export function WardrobePage({ items }: { items: ClothingView[] }) {
             </label>
           </div>
         </div>
+        <div className="mt-5">
+          <p className="mb-2 text-xs font-medium text-[var(--muted)]">
+            Filter by tags <span className="font-normal">(matches any selected)</span>
+          </p>
+          {tags.length ? (
+            <div className="flex flex-wrap gap-2">
+              {tags.map((tag) => (
+                <TagChip
+                  ariaLabel={`Filter by ${tag.name}`}
+                  key={tag.id}
+                  onClick={() =>
+                    setSelectedTagIds((selected) =>
+                      selected.includes(tag.id)
+                        ? selected.filter((id) => id !== tag.id)
+                        : [...selected, tag.id],
+                    )
+                  }
+                  selected={selectedTagIds.includes(tag.id)}
+                >
+                  {tag.name}
+                </TagChip>
+              ))}
+            </div>
+          ) : (
+            <p className="text-xs text-[var(--muted)]">
+              Create a tag to start filtering your clothing.
+            </p>
+          )}
+        </div>
         <div className="mt-4 flex min-h-6 items-center justify-between text-xs text-[var(--muted)]">
           <p>
             {filteredItems.length}{" "}
             {filteredItems.length === 1 ? "piece" : "pieces"}
             {category !== "All" ? ` · ${category}` : ""}
             {search.trim() ? ` · matching “${search.trim()}”` : ""}
+            {selectedTagIds.length
+              ? ` · matching any of ${selectedTagIds.length} selected tags`
+              : ""}
           </p>
-          {category !== "All" || search ? (
+          {category !== "All" || search || selectedTagIds.length ? (
             <button
               className="focus-ring underline underline-offset-4"
               onClick={() => {
                 setCategory("All");
                 setSearch("");
+                setSelectedTagIds([]);
               }}
               type="button"
             >

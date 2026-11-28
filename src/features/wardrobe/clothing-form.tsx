@@ -7,29 +7,43 @@ import {
   ActionLink,
   ImageFrame,
   PageHeading,
+  TagChip,
 } from "@/components/wardrobe-ui";
 import {
   clothingCategories,
   type ClothingCategory,
   type ClothingView,
+  type WardrobeTag,
 } from "@/lib/wardrobe/types";
 
 type ClothingFormProps = {
+  tags: WardrobeTag[];
   item?: ClothingView;
 };
 
 type MutationResponse = {
   id?: string;
+  tag?: WardrobeTag;
   error?: string;
   warnings?: string[];
 };
 
-export function ClothingForm({ item }: ClothingFormProps) {
+export function ClothingForm({ item, tags }: ClothingFormProps) {
   const router = useRouter();
   const [filePreview, setFilePreview] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
+  const [isCreatingTag, setIsCreatingTag] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [warnings, setWarnings] = useState<string[]>([]);
+  const [availableTags, setAvailableTags] = useState(tags);
+  const [selectedTagIds, setSelectedTagIds] = useState<string[]>(
+    () => item?.tags.map((tag) => tag.id) ?? [],
+  );
+  const [newTagName, setNewTagName] = useState("");
+  const [tagMessage, setTagMessage] = useState<{
+    text: string;
+    error: boolean;
+  } | null>(null);
 
   useEffect(
     () => () => {
@@ -46,6 +60,10 @@ export function ClothingForm({ item }: ClothingFormProps) {
     setWarnings([]);
 
     const formData = new FormData(event.currentTarget);
+    formData.delete("tagIds");
+    for (const tagId of selectedTagIds) {
+      formData.append("tagIds", tagId);
+    }
     const imageField = formData.get("image");
     const hasReplacement =
       imageField instanceof File && imageField.size > 0;
@@ -105,6 +123,75 @@ export function ClothingForm({ item }: ClothingFormProps) {
       );
     } finally {
       setIsSaving(false);
+    }
+  }
+
+  async function createAndSelectTag() {
+    setTagMessage(null);
+    const name = newTagName.trim();
+    if (!name) {
+      setTagMessage({ text: "Enter a tag name.", error: true });
+      return;
+    }
+
+    const existing = availableTags.find(
+      (tag) => tag.name.toLowerCase() === name.toLowerCase(),
+    );
+    if (existing) {
+      setSelectedTagIds((selected) =>
+        selected.includes(existing.id) ? selected : [...selected, existing.id],
+      );
+      setNewTagName("");
+      setTagMessage({
+        text: `“${existing.name}” is already available and has been selected.`,
+        error: false,
+      });
+      return;
+    }
+
+    setIsCreatingTag(true);
+    try {
+      const response = await fetch("/api/wardrobe/tags", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ name }),
+      });
+      let result: MutationResponse;
+      try {
+        result = (await response.json()) as MutationResponse;
+      } catch {
+        throw new Error("The server returned an unreadable response.");
+      }
+      if (!response.ok) {
+        throw new Error(result.error ?? "The tag could not be created.");
+      }
+      if (!result.tag) {
+        throw new Error("The server returned no tag.");
+      }
+      const createdTag = result.tag;
+
+      setAvailableTags((current) =>
+        [...current, createdTag].sort((first, second) =>
+          first.name.localeCompare(second.name),
+        ),
+      );
+      setSelectedTagIds((selected) => [...selected, createdTag.id]);
+      setNewTagName("");
+      setTagMessage({
+        text: `“${createdTag.name}” created and selected.`,
+        error: false,
+      });
+    } catch (error) {
+      setTagMessage(
+        {
+          text: error instanceof Error
+            ? error.message
+            : "The tag could not be created.",
+          error: true,
+        },
+      );
+    } finally {
+      setIsCreatingTag(false);
     }
   }
 
@@ -222,6 +309,76 @@ export function ClothingForm({ item }: ClothingFormProps) {
             </label>
           </div>
 
+          <fieldset className="border-t border-[var(--line)] pt-5">
+            <legend className="text-sm font-medium">
+              Tags{" "}
+              <span className="font-normal text-[var(--muted)]">(optional)</span>
+            </legend>
+            {availableTags.length ? (
+              <div className="mt-3 flex flex-wrap gap-2">
+                {availableTags.map((tag) => (
+                  <TagChip
+                    ariaLabel={`${selectedTagIds.includes(tag.id) ? "Remove" : "Add"} ${tag.name} tag`}
+                    key={tag.id}
+                    onClick={() =>
+                      setSelectedTagIds((selected) =>
+                        selected.includes(tag.id)
+                          ? selected.filter((id) => id !== tag.id)
+                          : [...selected, tag.id],
+                      )
+                    }
+                    selected={selectedTagIds.includes(tag.id)}
+                  >
+                    {tag.name}
+                  </TagChip>
+                ))}
+              </div>
+            ) : (
+              <p className="mt-2 text-xs text-[var(--muted)]">
+                No tags yet. Create one below or add it later.
+              </p>
+            )}
+            <div className="mt-4 flex flex-col gap-2 sm:flex-row">
+              <label className="sr-only" htmlFor="inline-tag-name">
+                Create a new tag
+              </label>
+              <input
+                autoComplete="off"
+                className="focus-ring min-h-10 min-w-0 flex-1 border border-[var(--line)] bg-white/60 px-3 text-sm outline-none"
+                id="inline-tag-name"
+                maxLength={50}
+                onChange={(event) => setNewTagName(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter") {
+                    event.preventDefault();
+                    void createAndSelectTag();
+                  }
+                }}
+                placeholder="Create a tag"
+                value={newTagName}
+              />
+              <ActionButton
+                disabled={isCreatingTag || isSaving || !newTagName.trim()}
+                onClick={() => void createAndSelectTag()}
+                type="button"
+                variant="secondary"
+              >
+                {isCreatingTag ? "Creating…" : "Create & select"}
+              </ActionButton>
+            </div>
+            {tagMessage ? (
+              <p
+                aria-live={tagMessage.error ? "assertive" : "polite"}
+                className={`mt-2 text-xs ${
+                  tagMessage.error ? "text-red-800" : "text-[var(--muted)]"
+                }`}
+                role={tagMessage.error ? "alert" : "status"}
+              >
+                {tagMessage.text}
+              </p>
+            ) : null}
+          </fieldset>
+
           <label className="block text-sm font-medium" htmlFor="notes">
             Notes <span className="font-normal text-[var(--muted)]">(optional)</span>
             <textarea
@@ -256,7 +413,11 @@ export function ClothingForm({ item }: ClothingFormProps) {
           ) : null}
 
           <div className="mt-2 flex flex-wrap gap-3">
-            <ActionButton disabled={isSaving} icon="check" type="submit">
+            <ActionButton
+              disabled={isSaving || isCreatingTag}
+              icon="check"
+              type="submit"
+            >
               {isSaving ? "Saving…" : item ? "Save changes" : "Add to wardrobe"}
             </ActionButton>
             <ActionLink

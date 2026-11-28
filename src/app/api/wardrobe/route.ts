@@ -7,10 +7,12 @@ import {
   removeUploadedImage,
   uploadImageWithQuota,
   validateClothingFields,
+  validateOwnedClothingTagIds,
   validateContentLength,
   validateImage,
   parseLimitedFormData,
 } from "@/lib/wardrobe/mutations";
+import { parseTagIds } from "@/lib/wardrobe/tag-validation.mjs";
 
 export async function POST(request: Request) {
   const authenticated = await getAuthenticatedRequest(request);
@@ -43,6 +45,25 @@ export async function POST(request: Request) {
     );
   }
 
+  const parsedTagIds = parseTagIds(formData.getAll("tagIds"));
+  if (parsedTagIds.error || !parsedTagIds.tagIds) {
+    return NextResponse.json(
+      { error: parsedTagIds.error ?? "Tag selections are invalid." },
+      { status: 400 },
+    );
+  }
+  const tagOwnership = await validateOwnedClothingTagIds(
+    authenticated.supabase,
+    authenticated.userId,
+    parsedTagIds.tagIds,
+  );
+  if (tagOwnership.error) {
+    return NextResponse.json(
+      { error: tagOwnership.error },
+      { status: tagOwnership.status },
+    );
+  }
+
   const { image, error: imageError } = await validateImage(formData.get("image"));
   if (imageError) {
     return NextResponse.json({ error: imageError }, { status: 400 });
@@ -72,7 +93,7 @@ export async function POST(request: Request) {
   let failure: string | null = null;
   try {
     const { data, error } = await authenticated.supabase.rpc(
-      "create_clothing_item",
+      "create_clothing_item_with_tags",
       {
         p_name: fields.name,
         p_category: fields.category,
@@ -80,6 +101,7 @@ export async function POST(request: Request) {
         p_brand: fields.brand,
         p_notes: fields.notes,
         p_image_path: upload.objectPath,
+        p_tag_ids: parsedTagIds.tagIds,
       },
     );
 

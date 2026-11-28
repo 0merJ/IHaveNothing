@@ -59,7 +59,8 @@ The public landing page can be viewed before configuring Supabase. Sign-up and
 sign-in require a configured Supabase project. In development only, `/app`
 shows a preview when Supabase is absent. Wardrobe routes display setup guidance
 instead of pretending preview clothing is saved. With Supabase configured,
-users can create, browse, edit, and delete their own clothing items. Outfit
+users can create, browse, edit, and delete their own clothing items, manage
+reusable clothing tags, and filter their wardrobe by tags. Outfit
 creation, favourites, wear tracking, and discovery remain preview-only.
 
 The preview loads fashion images from Unsplash and therefore needs an internet
@@ -174,6 +175,15 @@ ownership-checked clothing mutation functions. The image-path index is
 non-unique to remain compatible with existing duplicate paths; new mutations
 prevent creating additional shared references.
 
+The Phase 5 migration,
+`20261128225500_clothing_tag_mutations.sql`, adds authenticated,
+security-invoker functions that replace an item's clothing tags and wrap the
+existing image-aware create/update functions in the same database transaction.
+The `tags` and `clothing_item_tags` tables, case-insensitive per-user tag
+uniqueness, owner-safe foreign keys, indexes, and RLS policies are defined by
+the earlier wardrobe schema migration; the Phase 5 migration does not weaken
+those protections.
+
 Composite foreign keys include `user_id` on relationships, preventing users
 from connecting their records to another user's outfits, clothing, or tags.
 Deleting a clothing item cascades only its item/tag relationships; outfits
@@ -217,6 +227,13 @@ With local Supabase or a configured test project:
    Simulate an Auth deletion failure and verify images remain intact. Simulate
    a Storage cleanup failure after Auth deletion and verify the durable cleanup
    job is retried on a later authenticated wardrobe request.
+9. Create a clothing tag, then try creating the same name with different
+   casing. Verify it is rejected as a duplicate. Assign multiple tags to an
+   item, reuse one on another item, then rename and delete a tag. Verify
+   deletion removes only that tag's item links and leaves the clothing intact.
+10. Select multiple tags on My Wardrobe and verify an item matching any
+    selected tag is shown. Combine tag selection with category and search,
+    then clear the filters.
 
 Do not use the SQL editor as the only RLS check; it normally runs with elevated
 database privileges rather than a user's authenticated role. Static checks and

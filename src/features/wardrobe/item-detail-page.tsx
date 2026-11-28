@@ -11,6 +11,7 @@ import {
   ImageFrame,
   Modal,
   PageHeading,
+  TagChip,
 } from "@/components/wardrobe-ui";
 import type { ClothingView } from "@/lib/wardrobe/types";
 
@@ -131,6 +132,16 @@ export function ItemDetailPage({
               </div>
             ))}
           </dl>
+          {item.tags.length ? (
+            <div className="mt-5">
+              <p className="mb-2 text-xs text-[var(--muted)]">Tags</p>
+              <div className="flex flex-wrap gap-2">
+                {item.tags.map((tag) => (
+                  <TagChip key={tag.id}>{tag.name}</TagChip>
+                ))}
+              </div>
+            </div>
+          ) : null}
           <div className="mt-7">
             <p className="mb-2 text-xs font-medium text-[var(--muted)]">Notes</p>
             <p className="max-w-lg whitespace-pre-wrap text-sm leading-7">

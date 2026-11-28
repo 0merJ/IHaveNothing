@@ -8,11 +8,13 @@ import {
   removeUploadedImage,
   uploadImageWithQuota,
   validateClothingFields,
+  validateOwnedClothingTagIds,
   validateContentLength,
   validateImage,
   parseLimitedFormData,
   type AuthenticatedRequest,
 } from "@/lib/wardrobe/mutations";
+import { parseTagIds } from "@/lib/wardrobe/tag-validation.mjs";
 
 type RouteContext = {
   params: Promise<{ id: string }>;
@@ -71,6 +73,25 @@ export async function PATCH(request: Request, context: RouteContext) {
     return NextResponse.json(
       { error: "Clothing item details are invalid." },
       { status: 400 },
+    );
+  }
+
+  const parsedTagIds = parseTagIds(formData.getAll("tagIds"));
+  if (parsedTagIds.error || !parsedTagIds.tagIds) {
+    return NextResponse.json(
+      { error: parsedTagIds.error ?? "Tag selections are invalid." },
+      { status: 400 },
+    );
+  }
+  const tagOwnership = await validateOwnedClothingTagIds(
+    authenticated.supabase,
+    authenticated.userId,
+    parsedTagIds.tagIds,
+  );
+  if (tagOwnership.error) {
+    return NextResponse.json(
+      { error: tagOwnership.error },
+      { status: tagOwnership.status },
     );
   }
 
@@ -143,7 +164,7 @@ export async function PATCH(request: Request, context: RouteContext) {
   let updateStateUnknown = false;
   try {
     const { error } = await authenticated.supabase.rpc(
-      "update_clothing_item_with_image",
+      "update_clothing_item_with_tags",
       {
         p_item_id: id,
         p_name: fields.name,
@@ -152,6 +173,7 @@ export async function PATCH(request: Request, context: RouteContext) {
         p_brand: fields.brand,
         p_notes: fields.notes,
         p_image_path: newImagePath,
+        p_tag_ids: parsedTagIds.tagIds,
       },
     );
     updateError = error;

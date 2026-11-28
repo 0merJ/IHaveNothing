@@ -35,5 +35,5 @@ export default async function EditWardrobeItemRoute({
   if (!details.item) {
     notFound();
   }
-  return <ClothingForm item={details.item} />;
+  return <ClothingForm item={details.item} tags={details.availableTags} />;
 }
